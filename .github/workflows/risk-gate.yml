@@ -80,11 +80,12 @@ jobs:
             --author "$PR_AUTHOR" \
             --json-out "${RUNNER_TEMP}/risk.json" \
             | tee -a "$GITHUB_STEP_SUMMARY"
+          delimiter="RISK_SUMMARY_$(openssl rand -hex 16)"
           {
-            echo "tier=$(jq -r '.tier' "${RUNNER_TEMP}/risk.json")"
-            echo "summary<<RISK_SUMMARY"
+            echo "summary<<${delimiter}"
             jq -r '.summary' "${RUNNER_TEMP}/risk.json"
-            echo "RISK_SUMMARY"
+            echo "${delimiter}"
+            echo "tier=$(jq -r '.tier' "${RUNNER_TEMP}/risk.json")"
           } >> "$GITHUB_OUTPUT"
 
   report:

@@ -19,13 +19,15 @@ Tier: TypeAlias = Literal["low", "medium", "high"]
 ReadFile: TypeAlias = Callable[[str, str], str | None]
 RewriteCheck: TypeAlias = Callable[[str | None, str | None], str | None]
 
-TEST_DEF_RE: Final = re.compile(r"^\s*(?:async\s+)?def\s+test_|^\s*(?:it|test)\(")
+TEST_DEF_RE: Final = re.compile(r"^\s*(?:async\s+)?def\s+test_|^\s*(?:it|test)\(|^\s*#\[(?:\w+::)?test\b")
+TEST_NAME_RE: Final = re.compile(r"^\s*(?:async\s+)?def\s+(test_\w+)|^\s*(?:it|test)\(\s*([\"'`])(.+?)\2")
 SKIP_RE: Final = re.compile(
     r"pytest\.mark\.(?:skip(?!if)|xfail)|unittest\.skip\b"
-    r"|\b(?:it|test|describe)\.(?:skip\(\s*[\"'`]|only\()|\bx(?:it|test|describe)\("
+    r"|\b(?:it|test|describe)\.(?:skip\(\s*[\"'`]|only\()|\bx(?:it|test|describe)\(|#\[ignore\b"
 )
 SKIP_CALL_RE: Final = re.compile(r"\bpytest\.(?:skip|importorskip)\(|\b(?:it|test|describe)\.fixme\(")
-ASSERT_RE: Final = re.compile(r"^\s*assert\b|\bexpect\(")
+ASSERT_RE: Final = re.compile(r"^\s*assert\b|\bexpect\(|\bself\.assert\w*\(|\bassert_(?:eq|ne)!\(")
+CONTROL_CHAR_RE: Final = re.compile(r"[\x00-\x1f\x7f]")
 GLOB_TOKEN_RE: Final = re.compile(r"(\*\*/|\*\*|\*|\?)")
 DIFF_BLOCK_SEPARATOR: Final = "\ndiff --git "
 RENAME_FROM_RE: Final = re.compile(r"^rename from (.+)$")
@@ -199,7 +201,7 @@ class Verdict:
 
 
 def glob_to_regex(pattern: str) -> re.Pattern[str]:
-    return re.compile("".join(_translate_glob_token(token) for token in GLOB_TOKEN_RE.split(pattern)))
+    return re.compile("".join(_translate_glob_token(token) for token in GLOB_TOKEN_RE.split(pattern)), re.DOTALL)
 
 
 def _translate_glob_token(token: str) -> str:
@@ -277,8 +279,12 @@ def highest(tiers: Sequence[Tier]) -> Tier:
     return "low"
 
 
+def _shown(path: str) -> str:
+    return CONTROL_CHAR_RE.sub(lambda match: f"\\x{ord(match[0]):02x}", path)
+
+
 def _listed(paths: Sequence[str]) -> str:
-    shown: Final = ", ".join(f"`{path}`" for path in paths[:MAX_LISTED_PATHS])
+    shown: Final = ", ".join(f"`{_shown(path)}`" for path in paths[:MAX_LISTED_PATHS])
     rest: Final = len(paths) - MAX_LISTED_PATHS
     return f"{shown} and {rest} more" if rest > 0 else shown
 
@@ -294,7 +300,7 @@ def paths_factor(changes: Sequence[FileChange], rules: Rules) -> Factor:
             return Factor("paths", "high", f"always-human: {_listed(always_human)}")
         case "medium":
             rewritten: Final = tuple(
-                f"{change.guarded_rewrite} in `{change.path}`" for change in matching if change.guarded_rewrite
+                f"{change.guarded_rewrite} in `{_shown(change.path)}`" for change in matching if change.guarded_rewrite
             )
             outside: Final = len(matching) - len(rewritten)
             outside_note: Final = (
@@ -345,17 +351,30 @@ def _net(changes: Sequence[FileChange], pattern: re.Pattern[str]) -> int:
     return added - deleted
 
 
+def _test_names(lines: Sequence[str]) -> frozenset[str]:
+    return frozenset(match[1] or match[3] for line in lines if (match := TEST_NAME_RE.match(line)))
+
+
+def _removed_test_names(changes: Sequence[FileChange]) -> tuple[str, ...]:
+    deleted: Final = _test_names(tuple(line for change in changes for line in change.deleted_lines))
+    added: Final = _test_names(tuple(line for change in changes for line in change.added_lines))
+    return tuple(sorted(deleted - added))
+
+
 def tests_factor(changes: Sequence[FileChange], rules: Rules) -> Factor:
     test_changes: Final = tuple(change for change in changes if rules.test_files.matches(change.path))
     net_tests: Final = _net(test_changes, TEST_DEF_RE)
+    removed_names: Final = _removed_test_names(test_changes)
+    removed: Final = max(-net_tests, len(removed_names))
     net_skips: Final = _net(test_changes, SKIP_RE)
     silenced: Final = sum(
         max(_net((change,), SKIP_CALL_RE), 0) for change in test_changes if _net((change,), TEST_DEF_RE) <= 0
     )
     net_asserts: Final = _net(test_changes, ASSERT_RE)
     production_changed: Final = any(rules.is_production(change) for change in changes)
-    if net_tests < 0:
-        return Factor("tests", "high", f"{-net_tests} test(s) removed")
+    if removed > 0:
+        named: Final = f": {_listed(removed_names)}" if removed_names else ""
+        return Factor("tests", "high", f"{removed} test(s) removed{named}")
     if net_skips > 0:
         return Factor("tests", "high", f"{net_skips} skip marker(s) added")
     if silenced > 0:
@@ -377,7 +396,9 @@ def author_factor(changes: Sequence[FileChange], author: str, from_fork: bool, r
     if author in rules.config.authors.low:
         return Factor("author", "low", f"`{author}` opened it on an internal branch")
     if not any(rules.is_production(change) for change in changes):
-        return Factor("author", "low", f"`{author}` opened it by hand, but it changes only docs, tests, or model map rows")
+        return Factor(
+            "author", "low", f"`{author}` opened it by hand, but it changes only docs, tests, or model map rows"
+        )
     return Factor("author", "medium", f"`{author}` opened it by hand on an internal branch")
 
 
