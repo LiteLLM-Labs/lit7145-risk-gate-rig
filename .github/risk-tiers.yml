@@ -71,7 +71,6 @@ paths:
     - "litellm/rust/crates/python-bridge/src/spend_log*.rs"
     - "litellm/rust/crates/python-bridge/src/parallel_request_limiter*"
     - "litellm/rust/crates/python-bridge/src/parallel_request_limiter/**"
-    - ".github/**"
     - "Makefile"
     - "**/pyproject.toml"
     - "**/uv.lock"
