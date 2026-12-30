@@ -24,9 +24,14 @@ TEST_NAME_RE: Final = re.compile(r"^\s*(?:async\s+)?def\s+(test_\w+)|^\s*(?:it|t
 SKIP_RE: Final = re.compile(
     r"pytest\.mark\.(?:skip(?!if)|xfail)|unittest\.skip\b"
     r"|\b(?:it|test|describe)\.(?:skip\(\s*[\"'`]|only\()|\bx(?:it|test|describe)\(|#\[ignore\b"
+    r"|\bskip(?:if|If)\(\s*True\b"
 )
+RUST_TEST_ATTR_RE: Final = re.compile(r"^\s*#\[(?:\w+::)?test\b")
+RUST_IGNORE_RE: Final = re.compile(r"^\s*#\[ignore\b")
 SKIP_CALL_RE: Final = re.compile(r"\bpytest\.(?:skip|importorskip)\(|\b(?:it|test|describe)\.fixme\(")
-ASSERT_RE: Final = re.compile(r"^\s*assert\b|\bexpect\(|\bself\.assert\w*\(|\bassert_(?:eq|ne)!\(")
+ASSERT_RE: Final = re.compile(
+    r"^\s*assert\b(?!\s+(?:True|1)\s*(?:#.*)?$)|\bexpect\(|\bself\.assert\w*\(|\bassert_(?:eq|ne)!\("
+)
 CONTROL_CHAR_RE: Final = re.compile(r"[\x00-\x1f\x7f]")
 GLOB_TOKEN_RE: Final = re.compile(r"(\*\*/|\*\*|\*|\?)")
 DIFF_BLOCK_SEPARATOR: Final = "\ndiff --git "
@@ -58,6 +63,7 @@ class ModuleRules(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     medium_from: int = Field(gt=1)
     high_from: int = Field(gt=1)
+    high_spans: Mapping[str, tuple[str, ...]] = MappingProxyType({})
 
 
 class PathRules(BaseModel):
@@ -130,6 +136,7 @@ class Rules:
     test_files: PathMatcher
     size_ignored: PathMatcher
     additive_rows: PathMatcher
+    spans: tuple[tuple[str, PathMatcher], ...]
 
     @staticmethod
     def from_config(config: RiskConfig) -> Rules:
@@ -141,6 +148,7 @@ class Rules:
             test_files=PathMatcher.from_globs(config.tests.files),
             size_ignored=PathMatcher.from_globs(config.size.ignore),
             additive_rows=PathMatcher.from_globs(config.guards.additive_rows),
+            spans=tuple((name, PathMatcher.from_globs(globs)) for name, globs in config.modules.high_spans.items()),
         )
 
     def path_tier(self, path: str) -> Tier:
@@ -311,21 +319,29 @@ def paths_factor(changes: Sequence[FileChange], rules: Rules) -> Factor:
             return Factor("paths", "low", "docs, tests, or model map only")
 
 
+def _spans_touched(paths: Sequence[str], rules: Rules) -> tuple[str, ...]:
+    return tuple(name for name, matcher in rules.spans if any(matcher.matches(path) for path in paths))
+
+
 def modules_factor(changes: Sequence[FileChange], rules: Rules) -> Factor:
-    modules: Final = tuple(
-        sorted(
-            frozenset(module_key(path) for change in changes for path in change.paths if rules.path_tier(path) != "low")
-        )
+    production_paths: Final = tuple(
+        path for change in changes for path in change.paths if rules.path_tier(path) != "low"
     )
+    modules: Final = tuple(sorted(frozenset(module_key(path) for path in production_paths)))
+    spans: Final = _spans_touched(production_paths, rules)
+    spans_all: Final = bool(rules.spans) and len(spans) == len(rules.spans)
     count: Final = len(modules)
     tier: Final[Tier] = (
         "high"
-        if count >= rules.config.modules.high_from
+        if count >= rules.config.modules.high_from or spans_all
         else "medium"
         if count >= rules.config.modules.medium_from
         else "low"
     )
-    return Factor("modules", tier, f"{count} module(s): {_listed(modules)}" if modules else "no production module")
+    if not modules:
+        return Factor("modules", tier, "no production module")
+    spanning: Final = f" spanning {', '.join(spans)}" if spans_all else ""
+    return Factor("modules", tier, f"{count} module(s){spanning}: {_listed(modules)}")
 
 
 def size_factor(changes: Sequence[FileChange], rules: Rules) -> Factor:
@@ -363,10 +379,13 @@ def _removed_test_names(changes: Sequence[FileChange]) -> tuple[str, ...]:
 
 def tests_factor(changes: Sequence[FileChange], rules: Rules) -> Factor:
     test_changes: Final = tuple(change for change in changes if rules.test_files.matches(change.path))
-    net_tests: Final = _net(test_changes, TEST_DEF_RE)
+    inline_rust: Final = tuple(
+        change for change in changes if change.path.endswith(".rs") and not rules.test_files.matches(change.path)
+    )
+    net_tests: Final = _net(test_changes, TEST_DEF_RE) + _net(inline_rust, RUST_TEST_ATTR_RE)
     removed_names: Final = _removed_test_names(test_changes)
     removed: Final = max(-net_tests, len(removed_names))
-    net_skips: Final = _net(test_changes, SKIP_RE)
+    net_skips: Final = _net(test_changes, SKIP_RE) + _net(inline_rust, RUST_IGNORE_RE)
     silenced: Final = sum(
         max(_net((change,), SKIP_CALL_RE), 0) for change in test_changes if _net((change,), TEST_DEF_RE) <= 0
     )

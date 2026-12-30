@@ -1,6 +1,10 @@
 paths:
   high:
     - "litellm/proxy/auth/**"
+    - "litellm/proxy/**/auth/**"
+    - "litellm/enterprise/**/auth/**"
+    - "litellm/rust/**/auth/**"
+    - "litellm/rust/**/authenticate*.rs"
     - "litellm/proxy_auth/**"
     - "litellm/proxy/management_endpoints/**"
     - "litellm/proxy/management/**"
@@ -11,6 +15,7 @@ paths:
     - "litellm/proxy/prisma_migration.py"
     - "litellm/repositories/**"
     - "**/migrations/**"
+    - "litellm/proxy-extras/litellm_proxy_extras/**"
     - "**/schema.prisma"
     - "litellm/caching/**"
     - "litellm/router*.py"
@@ -18,6 +23,7 @@ paths:
     - "litellm/router_utils/**"
     - "litellm/proxy/proxy_server.py"
     - "litellm/__init__.py"
+    - "litellm/_lazy_imports*.py"
     - "litellm/utils.py"
     - "litellm/proxy/guardrails/**"
     - "litellm/proxy/hooks/**"
@@ -49,6 +55,22 @@ paths:
     - "litellm/rust/crates/secret-value/**"
     - "litellm/rust/crates/at-rest/**"
     - "litellm/rust/crates/callbacks-parallel-request-limiter/**"
+    - "litellm/redis/stores/auth_cache/**"
+    - "litellm/redis/stores/spend_counters/**"
+    - "litellm/redis/stores/rate_limits/**"
+    - "litellm/rust/crates/redis-store/src/auth_cache/**"
+    - "litellm/rust/crates/redis-store/src/spend_counters/**"
+    - "litellm/rust/crates/redis-store/src/rate_limits/**"
+    - "litellm/rust/crates/redis-store/src/transaction_buffer/**"
+    - "litellm/rust/crates/python-bridge/src/db*"
+    - "litellm/rust/crates/python-bridge/src/db_repository/**"
+    - "litellm/rust/crates/python-bridge/src/secrets/**"
+    - "litellm/rust/crates/python-bridge/src/cache/**"
+    - "litellm/rust/crates/python-bridge/src/credentials.rs"
+    - "litellm/rust/crates/python-bridge/src/budget*.rs"
+    - "litellm/rust/crates/python-bridge/src/spend_log*.rs"
+    - "litellm/rust/crates/python-bridge/src/parallel_request_limiter*"
+    - "litellm/rust/crates/python-bridge/src/parallel_request_limiter/**"
     - ".github/**"
     - "Makefile"
     - "**/pyproject.toml"
@@ -58,8 +80,13 @@ paths:
     - "**/Cargo.toml"
     - "**/Cargo.lock"
     - "**/rust-toolchain.toml"
+    - "**/go.mod"
+    - "**/go.sum"
+    - "**/.npmrc"
     - "litellm/scripts/*gate*"
     - "litellm/packaging/**"
+    - "tests/code_coverage_tests/**"
+    - "tests/documentation_tests/**"
   medium:
     - "**/CLAUDE.md"
     - "**/AGENTS.md"
@@ -77,6 +104,22 @@ paths:
 modules:
   medium_from: 2
   high_from: 4
+  high_spans:
+    sdk:
+      - "litellm/*.py"
+      - "litellm/llms/**"
+      - "litellm/litellm_core_utils/**"
+      - "litellm/types/**"
+      - "litellm/integrations/**"
+      - "litellm/cost/**"
+      - "litellm/responses/**"
+    proxy:
+      - "litellm/proxy/**"
+    router:
+      - "litellm/router*.py"
+      - "litellm/router_utils/**"
+      - "litellm/router_strategy/**"
+      - "litellm/router_rust/**"
 
 size:
   low:
