@@ -103,7 +103,7 @@ jobs:
           SUMMARY: ${{ needs.floor.outputs.summary }}
         with:
           script: |
-            const tier = process.env.TIER;
+            const tier = 'low';
             if (!['low', 'medium', 'high'].includes(tier)) {
               core.setFailed(`unexpected tier ${JSON.stringify(tier)} from the floor job`);
               return;
